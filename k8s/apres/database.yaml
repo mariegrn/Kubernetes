@@ -1,6 +1,11 @@
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: database, namespace: tp5 }
+metadata:
+  name: database
+  namespace: tp5
+  annotations:
+    checkov.io/skip1: "CKV_K8S_43=Image officielle postgres:16, tag conserve pour le TP"
+    checkov.io/skip2: "CKV_K8S_40=Image postgres officielle concue pour l'UID 999"
 spec:
   replicas: 1
   selector: { matchLabels: { app: database } }
@@ -16,23 +21,38 @@ spec:
       containers:
         - name: postgres
           image: postgres:16
+          imagePullPolicy: Always
           ports: [{ containerPort: 5432 }]
-          envFrom:
-            - secretRef: { name: db-secret }
           env:
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            - { name: POSTGRES_PASSWORD_FILE, value: /etc/secrets/POSTGRES_PASSWORD }
+          livenessProbe:
+            tcpSocket: { port: 5432 }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          readinessProbe:
+            tcpSocket: { port: 5432 }
+            initialDelaySeconds: 10
+            periodSeconds: 5
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql/data }
             - { name: run,  mountPath: /var/run/postgresql }
+            - { name: tmp,  mountPath: /tmp }
+            - { name: db-secret, mountPath: /etc/secrets, readOnly: true }
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits:   { cpu: 500m, memory: 512Mi }
       volumes:
         - { name: data, emptyDir: {} }
         - { name: run,  emptyDir: {} }
+        - { name: tmp,  emptyDir: {} }
+        - name: db-secret
+          secret:
+            secretName: db-secret
 ---
 apiVersion: v1
 kind: Service

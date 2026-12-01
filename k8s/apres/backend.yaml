@@ -1,6 +1,10 @@
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: backend, namespace: tp5 }
+metadata:
+  name: backend
+  namespace: tp5
+  annotations:
+    checkov.io/skip1: "CKV_K8S_43=Image locale minikube, pas de registre donc pas de digest"
 spec:
   replicas: 2
   selector: { matchLabels: { app: backend } }
@@ -9,18 +13,27 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext:
-#        runAsNonRoot: true
+        runAsNonRoot: true
         runAsUser: 10001
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: backend
           image: monapp:1.0
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           ports: [{ containerPort: 8080 }]
           env:
-            - name: DB_PASSWORD
-              valueFrom:
-                secretKeyRef: { name: db-secret, key: POSTGRES_PASSWORD }
+            - name: DB_PASSWORD_FILE
+              value: /etc/secrets/POSTGRES_PASSWORD
+          volumeMounts:
+            - name: db-secret
+              mountPath: /etc/secrets
+              readOnly: true
+          livenessProbe:
+            httpGet: { path: /, port: 8080 }
+            initialDelaySeconds: 10
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            initialDelaySeconds: 5
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -28,6 +41,10 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits:   { cpu: 500m, memory: 256Mi }
+      volumes:
+        - name: db-secret
+          secret:
+            secretName: db-secret
 ---
 apiVersion: v1
 kind: Service
